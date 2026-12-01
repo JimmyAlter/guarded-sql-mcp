@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format is based
 on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `find_people` is rate limited to 30 calls per minute per MCP session. A
+  catalog entry can declare `rateLimit: { maxCalls, windowMs }`; calls over
+  the limit are refused before the database.
+- Every refused call is audited with `outcome: "rejected"` and a `reason`
+  (`unknown_tool`, `invalid_arguments` with the failing fields, or
+  `rate_limited`). Arguments over 2 KiB are logged as their size only.
+- `Dockerfile` for running the stdio server in a container.
+- `prepack` builds `dist/`, so `npm pack` and `npm publish` always ship a
+  fresh build; the package is ready for `npx -y guarded-sql-mcp`.
+
+### Changed
+
+- **Breaking:** `find_people` needs at least 3 characters in `name_or_email`
+  (was 2).
+- `tools/call` is answered by the server's own handler instead of the SDK's,
+  so refusals can be audited. Validation error texts no longer start with
+  `MCP error -32602:`.
+- README: a short "Why" at the top; design, demo, adding a query and testing
+  moved to `docs/`.
+
 ## [0.3.0] - 2026-09-29
 
 ### Added

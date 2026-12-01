@@ -14,7 +14,14 @@ export interface ToolCallRecord {
   readonly args: unknown;
   readonly rowCount: number;
   readonly durationMs: number;
-  readonly outcome: 'ok' | 'error';
+  /** ok: answered; error: the query failed; rejected: refused before reaching the database. */
+  readonly outcome: 'ok' | 'error' | 'rejected';
+  /** Why a call was rejected. */
+  readonly reason?: 'unknown_tool' | 'invalid_arguments' | 'rate_limited';
+  /** For invalid_arguments: which fields failed and why. Values are not included. */
+  readonly issues?: readonly { readonly path: string; readonly code: string; readonly message: string }[];
+  /** MCP session id, when the transport has one. */
+  readonly sessionId?: string;
   /** More rows matched than were returned. */
   readonly hasMore?: boolean;
   /** The response size limits cut a cell or dropped rows. */

@@ -51,14 +51,17 @@ describe('input schemas', () => {
   });
 
   describe('free-text search', () => {
-    it('rejects name_or_email shorter than 2 or longer than 80 characters', () => {
+    it('rejects name_or_email shorter than 3 or longer than 80 characters', () => {
       expect(findPeople.input.safeParse({ name_or_email: 'a' }).success).toBe(false);
+      expect(findPeople.input.safeParse({ name_or_email: 'ab' }).success).toBe(false);
+      expect(findPeople.input.safeParse({ name_or_email: 'abc' }).success).toBe(true);
       expect(findPeople.input.safeParse({ name_or_email: 'a'.repeat(81) }).success).toBe(false);
       expect(findPeople.input.safeParse({ name_or_email: 'a'.repeat(80) }).success).toBe(true);
     });
 
     it('trims before checking length, so whitespace cannot satisfy the minimum', () => {
       expect(findPeople.input.safeParse({ name_or_email: '    ' }).success).toBe(false);
+      expect(findPeople.input.safeParse({ name_or_email: '  ab  ' }).success).toBe(false);
       expect(findPeople.input.parse({ name_or_email: '  rivera ' }).name_or_email).toBe('rivera');
     });
 
@@ -113,8 +116,8 @@ describe('LIKE escaping', () => {
   });
 
   it('is applied by params(), so % and _ from the model match literally', () => {
-    const input = findPeople.input.parse({ name_or_email: '%_' });
-    expect(findPeople.params(input)).toEqual(['%\\%\\_%', 26]);
+    const input = findPeople.input.parse({ name_or_email: '%_%' });
+    expect(findPeople.params(input)).toEqual(['%\\%\\_\\%%', 26]);
   });
 
   it('every ILIKE in the catalog declares ESCAPE with a single backslash', () => {
