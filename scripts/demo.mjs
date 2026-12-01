@@ -9,7 +9,7 @@
 // every run.
 //
 // `node scripts/demo.mjs --check` prints nothing but a verdict, and exits
-// non-zero if the transcript in README.md no longer matches (CI runs it).
+// non-zero if the transcript in docs/demo.md no longer matches (CI runs it).
 import { readFileSync } from 'node:fs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -83,12 +83,12 @@ await client.close();
 await server.close();
 
 if (check) {
-  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const readme = readFileSync(new URL('../docs/demo.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const fence = '```';
   if (readme.includes(`${fence}text\n${lines.join('\n')}\n${fence}`)) {
-    console.log('README.md demo transcript matches the output of scripts/demo.mjs.');
+    console.log('docs/demo.md transcript matches the output of scripts/demo.mjs.');
   } else {
-    console.error('README.md demo transcript is out of date: run `npm run demo` and paste its output.');
+    console.error('docs/demo.md transcript is out of date: run `npm run demo` and paste its output.');
     process.exitCode = 1;
   }
 }

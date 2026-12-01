@@ -32,6 +32,7 @@
   "files": [
     "dist",
     "db",
+    "docs",
     "README.md",
     "CHANGELOG.md",
     "SECURITY.md",
@@ -45,7 +46,8 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "start": "node dist/index.js",
     "smoke": "node scripts/smoke-stdio.mjs",
-    "prepublishOnly": "npm run typecheck && npm run lint && npm test && npm run build",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run typecheck && npm run lint && npm test",
     "demo": "node scripts/demo.mjs"
   },
   "dependencies": {

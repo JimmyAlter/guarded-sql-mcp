@@ -135,8 +135,8 @@ describe.skipIf(!DATABASE_URL)('PostgreSQL, connected as mcp_readonly', () => {
     });
 
     it('find_people treats % and _ as literal characters', async () => {
-      expect((await call('find_people', { name_or_email: '__' })).body!.rowCount).toBe(0);
-      expect((await call('find_people', { name_or_email: '%%' })).body!.rowCount).toBe(0);
+      expect((await call('find_people', { name_or_email: '___' })).body!.rowCount).toBe(0);
+      expect((await call('find_people', { name_or_email: '%%%' })).body!.rowCount).toBe(0);
       expect((await call('find_people', { name_or_email: 'example.com' })).body!.rowCount).toBe(9);
     });
 

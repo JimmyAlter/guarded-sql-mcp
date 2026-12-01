@@ -188,6 +188,14 @@ describe('argument handling', () => {
     expect(executor.calls).toHaveLength(0);
   });
 
+  it('refuses a find_people search shorter than 3 characters', async () => {
+    const executor = new FakeExecutor();
+    const { client } = await connect(executor);
+    expect(await callRefused(client, 'find_people', { name_or_email: 'ri' })).toMatch(/name_or_email/);
+    expect(await callRefused(client, 'find_people', { name_or_email: ' ri ' })).toBeDefined();
+    expect(executor.calls).toHaveLength(0);
+  });
+
   it('passes valid arguments to the executor as bind parameters only', async () => {
     const executor = new FakeExecutor();
     const { client } = await connect(executor);
@@ -329,6 +337,130 @@ describe('results', () => {
       rowCount: 0,
       error: { code: '42501', message: 'permission denied for table api_tokens' },
     });
+  });
+});
+
+describe('rejected calls', () => {
+  it('audits an unknown tool with outcome rejected', async () => {
+    const { client, auditRecords } = await connect(new FakeExecutor());
+    expect(await callRefused(client, 'run_sql', { sql: 'SELECT 1' })).toMatch(/not found/i);
+    expect(auditRecords()).toEqual([
+      {
+        ts: expect.any(String),
+        event: 'tool_call',
+        tool: 'run_sql',
+        args: { sql: 'SELECT 1' },
+        rowCount: 0,
+        durationMs: expect.any(Number),
+        outcome: 'rejected',
+        reason: 'unknown_tool',
+      },
+    ]);
+  });
+
+  it('audits invalid arguments with the failing fields, and never reaches the executor', async () => {
+    const executor = new FakeExecutor();
+    const { client, auditRecords } = await connect(executor);
+    const message = await callRefused(client, 'search_devices', { limit: 1000, status: 'deleted' });
+
+    expect(message).toMatch(/Input validation error/);
+    expect(executor.calls).toHaveLength(0);
+    const [record] = auditRecords();
+    expect(record).toMatchObject({
+      tool: 'search_devices',
+      outcome: 'rejected',
+      reason: 'invalid_arguments',
+      args: { limit: 1000, status: 'deleted' },
+    });
+    const paths = (record!['issues'] as Array<{ path: string; code: string }>).map((issue) => issue.path).sort();
+    expect(paths).toEqual(['limit', 'status']);
+  });
+
+  it('redacts string arguments of rejected calls when redaction is on', async () => {
+    const lines: string[] = [];
+    const server = createServer(new FakeExecutor(), { audit: new AuditLog((line) => lines.push(line), undefined, { redactArgs: true }) });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'protocol-test', version: '0.0.0' });
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    open.push(async () => {
+      await client.close();
+      await server.close();
+    });
+
+    await callRefused(client, 'find_people', { name_or_email: 'sa' });
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain('"sa"');
+    expect(JSON.parse(lines[0]!)).toMatchObject({ outcome: 'rejected', args: { name_or_email: '[redacted]' } });
+  });
+
+  it('logs the size instead of the arguments when they are large', async () => {
+    const { client, auditRecords } = await connect(new FakeExecutor());
+    await callRefused(client, 'get_device', { hostname: 'x'.repeat(100_000) });
+    const [record] = auditRecords();
+    expect(record).toMatchObject({ outcome: 'rejected', args: { omitted: expect.stringMatching(/^\d+ bytes$/) } });
+    expect(JSON.stringify(record).length).toBeLessThan(4096);
+  });
+
+  it('writes exactly one audit record per call, accepted or not', async () => {
+    const { client, auditRecords } = await connect(new FakeExecutor());
+    await client.callTool({ name: 'list_sites', arguments: {} });
+    await callRefused(client, 'list_sites', { query: 'SELECT 1' });
+    await callRefused(client, 'nope', {});
+    expect(auditRecords().map((r) => r['outcome'])).toEqual(['ok', 'rejected', 'rejected']);
+  });
+});
+
+describe('rate limit', () => {
+  const findPeople = CATALOG.find((q) => q.name === 'find_people')!;
+
+  it('find_people is rate limited per session', () => {
+    expect(findPeople.rateLimit).toEqual({ maxCalls: 30, windowMs: 60_000 });
+  });
+
+  it('refuses calls over the limit, audits them, and allows them again once the window has passed', async () => {
+    let now = 0;
+    const executor = new FakeExecutor();
+    const { client, auditRecords } = await connect(executor, { now: () => now });
+    const call = () => client.callTool({ name: 'find_people', arguments: { name_or_email: 'rivera' } });
+
+    for (let i = 0; i < 30; i++) {
+      expect((await call()).isError).toBeFalsy();
+    }
+    const refused = await call();
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toMatch(/Rate limit for find_people: at most 30 calls per 60 seconds/);
+    expect(executor.calls).toHaveLength(30);
+    expect(auditRecords().at(-1)).toMatchObject({ tool: 'find_people', outcome: 'rejected', reason: 'rate_limited' });
+
+    // Other tools are not affected.
+    expect((await client.callTool({ name: 'list_sites', arguments: {} })).isError).toBeFalsy();
+
+    now = 60_000;
+    expect((await call()).isError).toBeFalsy();
+    expect(executor.calls).toHaveLength(32);
+  });
+
+  it('counts each session separately', async () => {
+    const executor = new FakeExecutor();
+    const limited: CatalogEntry = { ...findPeople, rateLimit: { maxCalls: 1, windowMs: 60_000 } };
+    const catalog = CATALOG.map((q) => (q.name === 'find_people' ? limited : q));
+    const first = await connect(executor, { catalog });
+    const second = await connect(executor, { catalog });
+    const call = (client: Client) => client.callTool({ name: 'find_people', arguments: { name_or_email: 'rivera' } });
+
+    expect((await call(first.client)).isError).toBeFalsy();
+    expect((await call(first.client)).isError).toBe(true);
+    expect((await call(second.client)).isError).toBeFalsy();
+  });
+
+  it.each([
+    [{ maxCalls: 0, windowMs: 60_000 }, /find_people.rateLimit.maxCalls/],
+    [{ maxCalls: 10, windowMs: 10 }, /find_people.rateLimit.windowMs/],
+    [{ maxCalls: 1.5, windowMs: 60_000 }, /find_people.rateLimit.maxCalls/],
+  ])('rejects a catalog with an out-of-range rate limit: %j', (rateLimit, message) => {
+    const catalog = CATALOG.map((q) => (q.name === 'find_people' ? { ...q, rateLimit } : q));
+    expect(() => createServer(new FakeExecutor(), { catalog })).toThrow(message);
   });
 });
 

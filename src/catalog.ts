@@ -27,6 +27,17 @@ export interface QueryDefinition<S extends z.ZodObject = z.ZodObject> {
   readonly columns: readonly string[];
   /** A valid input. Used by the validator, the integration tests and the docs. */
   readonly example: z.input<S>;
+  /**
+   * Optional cap on calls to this tool per MCP session: at most `maxCalls` in
+   * any `windowMs` milliseconds. Calls over the cap are refused before their
+   * arguments are parsed and never reach the database.
+   */
+  readonly rateLimit?: RateLimit;
+}
+
+export interface RateLimit {
+  readonly maxCalls: number;
+  readonly windowMs: number;
 }
 
 /** A catalog entry with its input type erased, so entries can live in one array. */
@@ -207,7 +218,8 @@ export const findPeople = defineQuery({
   title: 'Find people',
   description: 'Find people whose name or email contains the given text. Returns name, email, department and site.',
   input: z.strictObject({
-    name_or_email: searchText(2, 80, 'Part of a full name or email address.'),
+    // At least 3 characters: one or two letters match most of the directory.
+    name_or_email: searchText(3, 80, 'Part of a full name or email address, at least 3 characters.'),
     limit,
   }),
   sql: `
@@ -221,6 +233,9 @@ export const findPeople = defineQuery({
   tables: ['people', 'sites'],
   columns: ['full_name', 'email', 'department', 'site'],
   example: { name_or_email: 'rivera' },
+  // Enumerating the people table a few letters at a time is the obvious abuse
+  // of this tool, so it is rate limited per session.
+  rateLimit: { maxCalls: 30, windowMs: 60_000 },
 });
 
 export const deviceSoftware = defineQuery({
