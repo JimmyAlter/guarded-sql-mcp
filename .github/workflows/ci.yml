@@ -29,7 +29,7 @@ jobs:
       - run: npm run build
       - name: Smoke test over stdio (tools/list against the built server)
         run: npm run smoke
-      - name: Demo transcript in README matches scripts/demo.mjs
+      - name: Demo transcript in docs/demo.md matches scripts/demo.mjs
         run: node scripts/demo.mjs --check
 
   integration:
